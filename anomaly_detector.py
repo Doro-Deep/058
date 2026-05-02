@@ -11,9 +11,10 @@ from datetime import datetime
 from typing import Dict, List, Optional, Callable
 from collections import defaultdict, deque
 
-from utils import Singleton, is_time_in_range
+from utils import Singleton, is_time_in_range, block_ip, unblock_ip
 from config import get_config
 from device_manager import DeviceInfo, get_device_manager
+from data_storage import get_data_storage
 
 
 class AnomalyEvent:
@@ -101,10 +102,13 @@ class AnomalyDetector(metaclass=Singleton):
         self._alert_callbacks: Dict[str, Callable] = {}
         self._block_callbacks: Dict[str, Callable] = {}
         
-        # 统计信息
+        # 统计信息（注意：不要使用 start_time，避免与监控时段配置冲突）
         self.total_anomalies: int = 0
         self.total_blocks: int = 0
-        self.start_time: Optional[datetime] = None
+        self.detector_start_time: Optional[datetime] = None
+        
+        # 数据存储
+        self.storage = get_data_storage()
     
     def register_alert_callback(self, name: str, callback: Callable):
         """
@@ -220,6 +224,22 @@ class AnomalyDetector(metaclass=Singleton):
             # 记录设备异常
             device.record_anomaly(reason)
             
+            # 持久化到数据库
+            try:
+                device_id = self.storage.get_or_create_device(device.ip_address, device.mac_address)
+                self.storage.save_anomaly_event(
+                    device_id=device_id,
+                    anomaly_type=anomaly_type,
+                    reason=reason,
+                    upload_speed=event.upload_speed,
+                    download_speed=event.download_speed,
+                    upload_threshold=event.upload_threshold,
+                    download_threshold=event.download_threshold,
+                    is_blocked=event.is_blocked
+                )
+            except Exception as e:
+                print(f"[警告] 保存异常事件到数据库失败: {e}")
+            
             return event
     
     def _trigger_alert(self, event: AnomalyEvent):
@@ -249,10 +269,17 @@ class AnomalyDetector(metaclass=Singleton):
             if device.is_blocked:
                 return
             
-            # 执行拦截
+            # 更新设备管理器状态（这会自动执行网络拦截）
             if self.device_manager.block_device(device.ip_address):
                 event.is_blocked = True
                 self.total_blocks += 1
+                
+                # 记录到数据库
+                try:
+                    device_id = self.storage.get_or_create_device(device.ip_address, device.mac_address)
+                    self.storage.block_device(device_id, f"自动拦截: 连续 {device.consecutive_anomalies} 次异常")
+                except Exception as e:
+                    print(f"[警告] 记录拦截到数据库失败: {e}")
                 
                 print(f"[拦截] 设备 {device.ip_address} ({device.mac_address}) 已被拦截")
                 print(f"        原因: 连续 {device.consecutive_anomalies} 次异常")

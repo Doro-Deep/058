@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Dict, List, Optional, Set
 from collections import OrderedDict
 
-from utils import Singleton, get_mac_address, is_ip_in_subnet
+from utils import Singleton, get_mac_address, is_ip_in_subnet, block_ip, unblock_ip
 from config import get_config
 from traffic_capture import PacketInfo
 
@@ -356,7 +356,7 @@ class DeviceManager(metaclass=Singleton):
     
     def block_device(self, identifier: str) -> bool:
         """
-        拦截设备
+        拦截设备（同时添加防火墙规则）
         
         Args:
             identifier: IP地址或MAC地址
@@ -370,13 +370,27 @@ class DeviceManager(metaclass=Singleton):
                 device = self._devices_by_mac.get(identifier.lower())
             
             if device:
+                # 如果已经被拦截，直接返回
+                if device.is_blocked:
+                    return True
+                
+                # 执行真正的网络拦截
+                if device.ip_address:
+                    network_blocked = block_ip(device.ip_address)
+                else:
+                    network_blocked = False
+                
                 device.is_blocked = True
+                
+                if network_blocked:
+                    print(f"[网络拦截] 已添加防火墙规则阻止设备: {device.ip_address}")
+                
                 return True
             return False
     
     def unblock_device(self, identifier: str) -> bool:
         """
-        取消拦截设备
+        取消拦截设备（同时删除防火墙规则）
         
         Args:
             identifier: IP地址或MAC地址
@@ -390,8 +404,22 @@ class DeviceManager(metaclass=Singleton):
                 device = self._devices_by_mac.get(identifier.lower())
             
             if device:
+                # 如果没有被拦截，直接返回
+                if not device.is_blocked:
+                    return True
+                
+                # 解除网络拦截
+                if device.ip_address:
+                    network_unblocked = unblock_ip(device.ip_address)
+                else:
+                    network_unblocked = False
+                
                 device.is_blocked = False
                 device.clear_anomaly_status()
+                
+                if network_unblocked:
+                    print(f"[网络拦截] 已删除防火墙规则，解除设备拦截: {device.ip_address}")
+                
                 return True
             return False
     

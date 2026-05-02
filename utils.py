@@ -19,6 +19,163 @@ import psutil
 import netifaces
 
 
+def block_ip(ip_address: str) -> bool:
+    """
+    阻止指定IP地址的网络流量（添加防火墙规则）
+    
+    Args:
+        ip_address: 要拦截的IP地址
+    
+    Returns:
+        是否成功
+    """
+    system = platform.system()
+    
+    try:
+        if system == "Windows":
+            # Windows: 使用 netsh advfirewall 添加规则
+            rule_name_in = f"TrafficMonitor_Block_In_{ip_address}"
+            rule_name_out = f"TrafficMonitor_Block_Out_{ip_address}"
+            
+            # 先删除已存在的同名规则
+            subprocess.run(
+                ["netsh", "advfirewall", "firewall", "delete", "rule", f"name={rule_name_in}"],
+                capture_output=True,
+                creationflags=subprocess.CREATE_NO_WINDOW if hasattr(subprocess, 'CREATE_NO_WINDOW') else 0
+            )
+            subprocess.run(
+                ["netsh", "advfirewall", "firewall", "delete", "rule", f"name={rule_name_out}"],
+                capture_output=True,
+                creationflags=subprocess.CREATE_NO_WINDOW if hasattr(subprocess, 'CREATE_NO_WINDOW') else 0
+            )
+            
+            # 添加入站阻止规则
+            result_in = subprocess.run(
+                ["netsh", "advfirewall", "firewall", "add", "rule",
+                 f"name={rule_name_in}",
+                 "dir=in",
+                 f"remoteip={ip_address}",
+                 "action=block"],
+                capture_output=True,
+                creationflags=subprocess.CREATE_NO_WINDOW if hasattr(subprocess, 'CREATE_NO_WINDOW') else 0
+            )
+            
+            # 添加出站阻止规则
+            result_out = subprocess.run(
+                ["netsh", "advfirewall", "firewall", "add", "rule",
+                 f"name={rule_name_out}",
+                 "dir=out",
+                 f"remoteip={ip_address}",
+                 "action=block"],
+                capture_output=True,
+                creationflags=subprocess.CREATE_NO_WINDOW if hasattr(subprocess, 'CREATE_NO_WINDOW') else 0
+            )
+            
+            return result_in.returncode == 0 and result_out.returncode == 0
+            
+        elif system == "Linux":
+            # Linux: 使用 iptables 添加规则
+            # 阻止来自该IP的流量（INPUT链）
+            result1 = subprocess.run(
+                ["iptables", "-C", "INPUT", "-s", ip_address, "-j", "DROP"],
+                capture_output=True
+            )
+            if result1.returncode != 0:
+                subprocess.run(
+                    ["iptables", "-A", "INPUT", "-s", ip_address, "-j", "DROP"],
+                    capture_output=True
+                )
+            
+            # 阻止发往该IP的流量（OUTPUT链）
+            result2 = subprocess.run(
+                ["iptables", "-C", "OUTPUT", "-d", ip_address, "-j", "DROP"],
+                capture_output=True
+            )
+            if result2.returncode != 0:
+                subprocess.run(
+                    ["iptables", "-A", "OUTPUT", "-d", ip_address, "-j", "DROP"],
+                    capture_output=True
+                )
+            
+            # 也使用 FORWARD 链（网关模式）
+            result3 = subprocess.run(
+                ["iptables", "-C", "FORWARD", "-s", ip_address, "-j", "DROP"],
+                capture_output=True
+            )
+            if result3.returncode != 0:
+                subprocess.run(
+                    ["iptables", "-A", "FORWARD", "-s", ip_address, "-j", "DROP"],
+                    capture_output=True
+                )
+            
+            return True
+            
+        elif system == "Darwin":
+            # macOS: 使用 pfctl (需要 sudo)
+            print(f"[提示] macOS 拦截需要手动配置 pf 规则，已标记设备 {ip_address} 为拦截状态")
+            return True
+            
+    except Exception as e:
+        print(f"[警告] 执行网络拦截失败: {e}")
+        return False
+    
+    return False
+
+
+def unblock_ip(ip_address: str) -> bool:
+    """
+    解除对指定IP地址的网络拦截（删除防火墙规则）
+    
+    Args:
+        ip_address: 要解除拦截的IP地址
+    
+    Returns:
+        是否成功
+    """
+    system = platform.system()
+    
+    try:
+        if system == "Windows":
+            # Windows: 删除防火墙规则
+            rule_name_in = f"TrafficMonitor_Block_In_{ip_address}"
+            rule_name_out = f"TrafficMonitor_Block_Out_{ip_address}"
+            
+            subprocess.run(
+                ["netsh", "advfirewall", "firewall", "delete", "rule", f"name={rule_name_in}"],
+                capture_output=True,
+                creationflags=subprocess.CREATE_NO_WINDOW if hasattr(subprocess, 'CREATE_NO_WINDOW') else 0
+            )
+            subprocess.run(
+                ["netsh", "advfirewall", "firewall", "delete", "rule", f"name={rule_name_out}"],
+                capture_output=True,
+                creationflags=subprocess.CREATE_NO_WINDOW if hasattr(subprocess, 'CREATE_NO_WINDOW') else 0
+            )
+            
+            return True
+            
+        elif system == "Linux":
+            # Linux: 删除 iptables 规则
+            subprocess.run(
+                ["iptables", "-D", "INPUT", "-s", ip_address, "-j", "DROP"],
+                capture_output=True
+            )
+            subprocess.run(
+                ["iptables", "-D", "OUTPUT", "-d", ip_address, "-j", "DROP"],
+                capture_output=True
+            )
+            subprocess.run(
+                ["iptables", "-D", "FORWARD", "-s", ip_address, "-j", "DROP"],
+                capture_output=True
+            )
+            
+            return True
+            
+    except Exception as e:
+        print(f"[警告] 解除网络拦截失败: {e}")
+    
+    return False
+
+
 def get_network_interfaces() -> List[Dict]:
     """
     获取所有网络接口信息
