@@ -1,0 +1,32 @@
+# 局域网设备流量监控与异常拦截工具依赖配置
+# 安装命令: pip install -r requirements.txt
+
+# 核心网络流量捕获库
+scapy>=2.5.0
+
+# 数据处理与分析
+pandas>=2.0.0
+numpy>=1.24.0
+
+# 数据可视化（用于报表生成）
+matplotlib>=3.7.0
+seaborn>=0.12.0
+
+# 配置文件处理
+pyyaml>=6.0
+
+# 网络信息获取
+netifaces>=0.11.0
+
+# 数据导出
+openpyxl>=3.1.0
+xlsxwriter>=3.1.0
+
+# 系统信息获取
+psutil>=5.9.0
+
+# 加密库（用于密码存储）
+bcrypt>=4.0.0
+
+# 命令行界面美化
+rich>=13.0.0
